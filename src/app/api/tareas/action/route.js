@@ -1,4 +1,14 @@
-import { projects, tasks, saveSettings, must, db } from "@/lib/tareas/store";
+import {
+  ensureConfigured,
+  addProject as dbAddProject,
+  updateProject as dbUpdateProject,
+  deleteProject as dbDeleteProject,
+  addTask as dbAddTask,
+  getTask as dbGetTask,
+  updateTask as dbUpdateTask,
+  deleteTask as dbDeleteTask,
+  saveSettings as dbSaveSettings,
+} from "@/lib/tareas/store";
 import { today } from "@/lib/tareas/dates";
 import { denyIfNoSession } from "@/lib/tareas/auth";
 
@@ -18,7 +28,7 @@ const cleanHtml = (h) =>
 const actions = {
   async addProject({ name, client, color, deadline }) {
     if (!clean(name)) return;
-    must(await projects().insert({ name: clean(name), client: clean(client), color: color || "#5b5bf0", deadline: deadline || null }));
+    await dbAddProject({ name: clean(name), client: clean(client), color: color || "#5b5bf0", deadline: deadline || null });
   },
   async updateProject({ id, ...patch }) {
     const upd = {};
@@ -27,26 +37,26 @@ const actions = {
     if (patch.color) upd.color = patch.color;
     if ("deadline" in patch) upd.deadline = patch.deadline || null;
     if ("description" in patch) upd.description = cleanHtml(patch.description);
-    if (Object.keys(upd).length) must(await projects().update(upd).eq("id", id));
+    if (Object.keys(upd).length) await dbUpdateProject(id, upd);
   },
   async deleteProject({ id }) {
-    must(await projects().delete().eq("id", id)); // las tareas se borran en cascada
+    await dbDeleteProject(id);
   },
   async addTask({ projectId, title, due, daily, every, description }) {
     if (!clean(title)) return;
     const row = { project_id: projectId, title: clean(title), due: daily ? null : due || null, daily: !!daily };
     if (daily) Object.assign(row, { every_days: Math.min(365, Math.max(1, parseInt(every) || 1)), start_on: today() });
     if (description) row.description = cleanHtml(description);
-    return must(await tasks().insert(row).select("id").single());
+    return dbAddTask(row);
   },
   async toggleTask({ id }) {
-    const t = must(await tasks().select("daily, done, done_on").eq("id", id).maybeSingle());
+    const t = await dbGetTask(id);
     if (!t) return;
     const upd = t.daily ? { done_on: t.done_on === today() ? null : today() } : { done: !t.done };
-    must(await tasks().update(upd).eq("id", id));
+    await dbUpdateTask(id, upd);
   },
   async updateTask({ id, title, due, every, description }) {
-    const t = must(await tasks().select("daily, done_on").eq("id", id).maybeSingle());
+    const t = await dbGetTask(id);
     if (!t) return;
     const upd = {};
     if (clean(title)) upd.title = clean(title);
@@ -58,17 +68,17 @@ const actions = {
       else upd.done_on = null;
     } else if (!t.daily && due !== undefined) upd.due = due || null;
     if (description !== undefined) upd.description = cleanHtml(description);
-    if (Object.keys(upd).length) must(await tasks().update(upd).eq("id", id));
+    if (Object.keys(upd).length) await dbUpdateTask(id, upd);
   },
   async deleteTask({ id }) {
-    must(await tasks().delete().eq("id", id));
+    await dbDeleteTask(id);
   },
   async saveSettings({ phone, reminders, times }) {
     const upd = {};
     if (phone !== undefined) upd.phone = clean(phone);
     if (reminders !== undefined) upd.reminders = !!reminders;
     if (Array.isArray(times)) upd.times = [...new Set(times.filter((t) => /^\d{2}:\d{2}$/.test(t)))].sort();
-    if (Object.keys(upd).length) await saveSettings(upd);
+    if (Object.keys(upd).length) await dbSaveSettings(upd);
   },
 };
 
@@ -79,7 +89,7 @@ export async function POST(req) {
   const fn = actions[type];
   if (!fn) return Response.json({ error: "Acción inválida" }, { status: 400 });
   try {
-    db();
+    ensureConfigured();
     const result = await fn(payload);
     return Response.json({ ok: true, result });
   } catch (e) {

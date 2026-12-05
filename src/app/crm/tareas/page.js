@@ -172,7 +172,7 @@ export default function TareasPage() {
       <div className="ft">
         <main className="main">
           {error ? (
-            <div className="card"><h2>No se pudo cargar el módulo</h2><div className="alert"><Info size={18} />{error}. Verificá que ejecutaste <code>supabase/froit_tareas.sql</code> y que están las variables FROIT_SUPABASE_URL y FROIT_SUPABASE_SERVICE_KEY.</div></div>
+            <div className="card"><h2>No se pudo cargar el módulo</h2><div className="alert"><Info size={18} />{error}. Verificá que estén configuradas las variables CLOUDFLARE_CRM_URL y CLOUDFLARE_CRM_KEY.</div></div>
           ) : null}
         </main>
       </div>
