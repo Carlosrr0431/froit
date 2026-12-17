@@ -3,8 +3,9 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowLeft, CalendarCheck, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, Clock, Eye, FolderKanban, Info, LayoutDashboard,
-  FileText, ImageIcon, ListTodo, LogOut, MessageCircle, Pencil, Plus, QrCode, RefreshCw, Repeat, Send, Sparkles, Trash2, X,
+  FileText, ImageIcon, ListTodo, LogOut, MessageCircle, Pencil, Plus, QrCode, Receipt, RefreshCw, Repeat, Send, Sparkles, Trash2, X,
 } from "lucide-react";
+import FacturacionArca from "./FacturacionArca";
 import "./tareas.css";
 
 /** Permite abrir el panel de detalle de una tarea desde cualquier fila. */
@@ -121,6 +122,7 @@ export default function TareasPage() {
   const [data, setData] = useState(null);
   const [view, setView] = useState("hoy");
   const [wa, setWa] = useState(null);
+  const [arcaStatus, setArcaStatus] = useState(null);
   const [toast, setToast] = useState(null);
   const openNewRef = useRef(() => {});
   const [modal, setModal] = useState(null); // { projectId }
@@ -134,8 +136,9 @@ export default function TareasPage() {
   const [error, setError] = useState("");
   const load = useCallback(() => api("/api/tareas/state").then((d) => (d.projects ? (setError(""), setData(d)) : setError(d.error || "Error al cargar"))).catch((e) => setError(e.message)), []);
   const loadWa = useCallback(() => api("/api/tareas/wa").then((d) => setWa(d.error ? { status: "error" } : d)).catch(() => setWa({ status: "api_offline" })), []);
+  const loadArcaStatus = useCallback(() => api("/api/tareas/arca").then((d) => d.config && setArcaStatus(d.config)).catch(() => {}), []);
 
-  useEffect(() => { load(); loadWa(); }, [load, loadWa]);
+  useEffect(() => { load(); loadWa(); loadArcaStatus(); }, [load, loadWa, loadArcaStatus]);
   useEffect(() => {
     if (view !== "wa") return;
     const i = setInterval(loadWa, wa?.status === "need_scan" ? 2500 : 8000);
@@ -201,6 +204,10 @@ export default function TareasPage() {
           <div className="brand"><i><ListTodo size={20} /></i><div className="lb">Tareas<small>Proyectos y avisos</small></div></div>
           <button className="newbtn" onClick={openNew} title="Nueva tarea (C)"><Plus size={18} /><span className="lb">Nueva tarea</span><kbd className="lb">C</kbd></button>
           <button className={`nav ${view === "hoy" ? "on" : ""}`} onClick={() => setView("hoy")} title="Hoy"><LayoutDashboard size={20} /><span className="lb">Hoy</span></button>
+          <button className={`nav ${view === "arca" ? "on" : ""}`} onClick={() => setView("arca")} title="Facturación ARCA">
+            <Receipt size={20} /><span className="lb">Facturación ARCA</span>
+            {arcaStatus && <span className={`arca-dot ${arcaStatus.ready ? "ok" : "warn"}`} title={arcaStatus.ready ? "ARCA listo" : "Falta certificado ARCA"} />}
+          </button>
           <div className="label"><span className="lb">Proyectos</span><button className="btn ghost" style={{ padding: 2 }} onClick={newProject} title="Nuevo proyecto"><Plus size={16} /></button></div>
           {projects.map((p) => (
             <button key={p.id} className={`nav ${view === p.id ? "on" : ""}`} onClick={() => setView(p.id)} title={p.name}>
@@ -218,6 +225,7 @@ export default function TareasPage() {
 
         <main className="main" key={view} onMouseEnter={() => setOpen(false)}>
           {view === "hoy" && <Today {...{ projects, tasks, today, act, setView, newProject }} />}
+          {view === "arca" && <FacturacionArca projects={projects} today={today} notify={notify} onStatusChange={setArcaStatus} />}
           {project && <ProjectView key={project.id} {...{ project, tasks, today, act, notify, openNew, onDeleted: () => setView("hoy") }} />}
           {view === "wa" && <WhatsApp {...{ wa, loadWa, settings, act, notify }} />}
         </main>

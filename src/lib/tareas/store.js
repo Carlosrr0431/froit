@@ -29,7 +29,7 @@ async function workerRequest(path, options = {}) {
   return data;
 }
 
-async function sqlBatch(statements) {
+export async function sqlBatch(statements) {
   const data = await workerRequest("/sql", {
     method: "POST",
     body: JSON.stringify({ statements }),
@@ -37,7 +37,7 @@ async function sqlBatch(statements) {
   return (data.results || []).map((r) => r.results || []);
 }
 
-async function sql(query, params = []) {
+export async function sql(query, params = []) {
   const [rows] = await sqlBatch([{ sql: query, params }]);
   return rows || [];
 }

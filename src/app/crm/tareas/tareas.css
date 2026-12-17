@@ -10,7 +10,7 @@
 .ft {
 
   * { box-sizing: border-box; }
-  button, input { font: inherit; color: inherit; }
+  button, input, select, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
   svg { flex: none; }
   h1, h2, p { margin: 0; }
@@ -374,7 +374,39 @@
   .pdesc.open .pdesc-btn svg { transform: rotate(180deg); }
   .pdesc .editor { min-height: 110px; }
 
-  @media (max-width: 900px) { .grid2, .qrbox { grid-template-columns: 1fr; } .qrbox { justify-items: center; } }
+  /* ---------- facturación ARCA ---------- */
+  .arca-dot { margin-left: auto; width: 9px; height: 9px; border-radius: 50%; flex: none; background: #8e98c0; }
+  .arca-dot.ok { background: var(--ok); }
+  .arca-dot.warn { background: var(--warn); }
+  .app.min .arca-dot { display: none; }
+  .arca-quick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--soft); padding: 10px 14px; border-radius: 13px; margin-bottom: 16px; font-size: 13.5px; font-weight: 600; color: var(--text2); }
+  .arca-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .arca-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .arca-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .arca-sep { font-size: 12px; font-weight: 750; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 20px 0 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .arca-extra { margin-top: 10px; padding: 14px; border-radius: 14px; background: var(--soft); }
+  .arca-items { display: grid; gap: 8px; }
+  .arca-item-row { display: grid; grid-template-columns: 1fr 84px 136px 124px auto; gap: 8px; align-items: center; }
+  .arca-sub { text-align: right; font-weight: 700; font-size: 14.5px; color: var(--text); white-space: nowrap; }
+  .arca-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .arca-ok { border-color: #6ee7b7; background: linear-gradient(180deg, #f0fdf7, var(--card) 55%); }
+  .arca-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--soft); }
+  .arca-meta span { display: block; font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .arca-meta b { display: block; font-size: 14.5px; color: var(--text); margin-top: 2px; overflow-wrap: anywhere; }
+  .arca-search { display: flex; align-items: center; gap: 8px; background: #e3e7f3; border-radius: 12px; padding: 0 12px; color: var(--muted); }
+  .arca-search .inp { background: transparent; padding: 8px 0; border: 0; }
+  .arca-list { display: grid; }
+  .arca-row { display: flex; align-items: center; gap: 14px; padding: 14px 6px; border-bottom: 1px solid var(--line); }
+  .arca-row:last-child { border-bottom: 0; }
+  .arca-badge { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-weight: 850; font-size: 18px; color: #fff; background: linear-gradient(135deg, var(--brand), var(--brand2)); flex: none; }
+  .arca-badge.nc { background: linear-gradient(135deg, #ef4444, #dc2626); }
+  .arca-row-sub { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--muted); }
+  .arca-row-amount { text-align: right; min-width: 112px; font-size: 15.5px; }
+  .arca-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; width: 100%; resize: vertical; }
+  .arca-test-box { margin-top: 14px; padding: 14px 16px; border-radius: 14px; background: var(--soft); border: 1px solid var(--line); font-size: 14px; }
+  code { background: rgba(79, 70, 229, .1); color: #3730a3; padding: 1px 6px; border-radius: 6px; font-size: 13px; }
+
+  @media (max-width: 900px) { .grid2, .qrbox, .arca-grid2, .arca-grid3, .arca-grid4 { grid-template-columns: 1fr; } .qrbox { justify-items: center; } .arca-item-row { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 760px) {
     .app, .app.min { grid-template-columns: 1fr; }
     .side { position: static; height: auto; flex-direction: row; overflow-x: auto; padding: 10px; border-right: 0; border-bottom: 1px solid var(--line); align-items: center; }
