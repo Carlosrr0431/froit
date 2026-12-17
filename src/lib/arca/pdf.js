@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
+import { FROIT_LOGO_DATA_URL } from "@/lib/arca/froit-logo";
 import {
   DEFAULT_EMISOR,
   cbteInfo,
@@ -11,7 +12,7 @@ import {
   formatFechaAr,
 } from "@/lib/arca/constants";
 
-// Paleta oficial FROIT (extraída de logo-froit.svg) sobre estructura oficial ARCA
+// Paleta oficial FROIT (extraída del nuevo logo de FroIT) sobre estructura oficial ARCA
 const FROIT_NAVY = [23, 29, 54]; // #171d36 — Tono principal sobrio Froit
 const FROIT_CYAN = [86, 195, 232]; // #56c3e8
 const FROIT_VIOLET = [130, 106, 172]; // #826aac
@@ -30,6 +31,8 @@ const PAGE_H = 297;
 const CONTENT_W = PAGE_W - MARGIN * 2; // 190 mm (proporción exacta hoja oficial ARCA)
 const CENTER_X = PAGE_W / 2;
 
+const COPIES = ["ORIGINAL", "DUPLICADO", "TRIPLICADO"];
+
 export function invoiceFileName(inv) {
   const info = cbteInfo(inv.cbteTipo);
   const kind = info.kind === "nc" ? "nc" : info.kind === "nd" ? "nd" : "factura";
@@ -40,52 +43,6 @@ export function invoiceFileName(inv) {
     .replace(/^-|-$/g, "")
     .slice(0, 32);
   return `${kind}-${info.letter.toLowerCase()}-${formatComprobante(inv.puntoVenta, inv.cbteNro)}-${slug || "cliente"}.pdf`;
-}
-
-/**
- * Dibuja el logo vectorial oficial de FROIT (fiel a public/assets/logo-froit.svg)
- * con los 3 cubos de color (#56c3e8, #826aac, #6cbfa5) + la tipografía geométrica "froit".
- */
-function drawFroitLogo(doc, x, y, widthMm = 34) {
-  const s = widthMm / 200; // viewBox original: 0 0 200 76.1
-  const px = (v) => x + v * s;
-  const py = (v) => y + v * s;
-  const pw = (v) => v * s;
-
-  // 3 cubos icónicos de Froit
-  doc.setFillColor(...FROIT_CYAN);
-  doc.rect(px(0), py(19), pw(18.8), pw(18.8), "F");
-  doc.setFillColor(...FROIT_VIOLET);
-  doc.rect(px(18.8), py(37.9), pw(18.8), pw(18.8), "F");
-  doc.setFillColor(...FROIT_MINT);
-  doc.rect(px(0), py(56.7), pw(18.8), pw(18.8), "F");
-
-  // Letras geométricas "froit" en azul noche Froit
-  doc.setFillColor(...FROIT_NAVY);
-
-  // "f"
-  doc.rect(px(55.8), py(0), pw(20.4), pw(3.5), "F");
-  doc.rect(px(55.8), py(0), pw(6.1), pw(76.1), "F");
-  doc.rect(px(50.5), py(19), pw(22.0), pw(3.6), "F");
-
-  // "r"
-  doc.rect(px(81), py(19), pw(24.9), pw(3.6), "F");
-  doc.rect(px(81), py(19), pw(6.1), pw(56.5), "F");
-
-  // "o" (anillo geométrico)
-  doc.rect(px(113.4), py(19), pw(34.4), pw(56.5), "F");
-  doc.setFillColor(255, 255, 255);
-  doc.rect(px(119.5), py(22.6), pw(22.1), pw(46.5), "F");
-
-  // "i"
-  doc.setFillColor(...FROIT_NAVY);
-  doc.rect(px(161.2), py(4.2), pw(6.1), pw(6.5), "F");
-  doc.rect(px(161.2), py(19), pw(6.1), pw(56.5), "F");
-
-  // "t"
-  doc.rect(px(182), py(7.4), pw(6.1), pw(68.1), "F");
-  doc.rect(px(178), py(19), pw(20.5), pw(3.6), "F");
-  doc.rect(px(182), py(69.1), pw(18.0), pw(6.4), "F");
 }
 
 function drawBox(doc, x, y, w, h, fill = null, border = FROIT_BORDER) {
@@ -109,23 +66,11 @@ function drawFroitAccentBar(doc, x, y, w, h = 1.1) {
   doc.rect(x + part * 2, y, part, h, "F");
 }
 
-export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
-  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
-  const info = cbteInfo(invoice.cbteTipo);
-  const emisor = {
-    nombre_fantasia: invoice.emisor?.nombre_fantasia || fallbackConfig.nombre_fantasia || DEFAULT_EMISOR.nombre_fantasia,
-    razon_social: invoice.emisor?.razon_social || fallbackConfig.razon_social || DEFAULT_EMISOR.razon_social,
-    domicilio: invoice.emisor?.domicilio || fallbackConfig.domicilio || DEFAULT_EMISOR.domicilio,
-    condicion_iva: invoice.emisor?.condicion_iva || fallbackConfig.condicion_iva || DEFAULT_EMISOR.condicion_iva,
-    ingresos_brutos: invoice.emisor?.ingresos_brutos || fallbackConfig.ingresos_brutos || DEFAULT_EMISOR.ingresos_brutos,
-    inicio_actividades:
-      invoice.emisor?.inicio_actividades || fallbackConfig.inicio_actividades || DEFAULT_EMISOR.inicio_actividades,
-  };
-
+function renderCopyPage(doc, { invoice, info, emisor, copyLabel, qrDataUrl, logoDataUrl }) {
   let y = MARGIN;
   const isHomo = invoice.entorno === "homo";
 
-  // 1) Banda superior ORIGINAL (fiel a ARCA, con tono Froit + filete tricolor)
+  // 1) Banda superior ORIGINAL / DUPLICADO / TRIPLICADO (fiel a ARCA, con tono Froit + filete tricolor)
   drawFroitAccentBar(doc, MARGIN, y, CONTENT_W, 1.2);
   y += 1.2;
   drawBox(doc, MARGIN, y, CONTENT_W, 8.5, isHomo ? WARN_BG : FROIT_TINT, FROIT_NAVY);
@@ -133,7 +78,7 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
   doc.setFontSize(10.5);
   doc.setTextColor(...(isHomo ? WARN_TXT : FROIT_NAVY));
   doc.text(
-    isHomo ? "HOMOLOGACIÓN — COMPROBANTE DE PRUEBA SIN VALIDEZ FISCAL" : "ORIGINAL",
+    isHomo ? `HOMOLOGACIÓN — ${copyLabel} (SIN VALIDEZ FISCAL)` : copyLabel,
     CENTER_X,
     y + 5.8,
     { align: "center" }
@@ -144,7 +89,7 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
   const headH = 44;
   drawBox(doc, MARGIN, y, CONTENT_W, headH, null, FROIT_NAVY);
 
-  // Recuadro central de la Letra (C / B / A) — igual que ARCA pero en tono Froit
+  // Recuadro central de la Letra (C / B / A)
   const letterW = 16;
   const letterH = 15;
   drawBox(doc, CENTER_X - letterW / 2, y, letterW, letterH, FROIT_NAVY, FROIT_NAVY);
@@ -156,25 +101,34 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
   doc.setTextColor(220, 228, 255);
   doc.text(`COD. ${info.code}`, CENTER_X, y + 13.4, { align: "center" });
 
-  // Línea divisoria vertical central (desde el recuadro de la letra hasta el borde inferior)
+  // Línea divisoria vertical central
   doc.setDrawColor(...FROIT_NAVY);
   doc.setLineWidth(0.35);
   doc.line(CENTER_X, y + letterH, CENTER_X, y + headH);
 
-  // --- Izquierda: Logo FROIT + datos del emisor ---
-  const leftX = MARGIN + 4;
-  const leftMaxW = CONTENT_W / 2 - 13;
-  drawFroitLogo(doc, MARGIN + 24, y + 3.2, 34);
+  // --- Izquierda: Logo NUEVO FROIT + datos del emisor ---
+  const leftX = MARGIN + 3.5;
+  const leftMaxW = CONTENT_W / 2 - 11.5;
 
-  doc.setFontSize(8.2);
-  let ly = y + 22.5;
+  if (logoDataUrl) {
+    // Aspect ratio 1212 x 384 -> 3.15625 (41mm x 13mm) — alias compartido en las 3 hojas
+    doc.addImage(logoDataUrl, "PNG", MARGIN + 20, y + 3.5, 41, 13, "froit-logo", "FAST");
+  } else {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.setTextColor(...FROIT_VIOLET);
+    doc.text(String(emisor.nombre_fantasia || "Froit"), MARGIN + 28, y + 12);
+  }
+
+  doc.setFontSize(7.9);
+  let ly = y + 23;
   doc.setFont("helvetica", "bold");
   doc.setTextColor(...FROIT_NAVY);
   doc.text("Razón Social:", leftX, ly);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(...INK);
-  const razonLines = doc.splitTextToSize(String(emisor.razon_social), leftMaxW - 21).slice(0, 2);
-  doc.text(razonLines, leftX + 21, ly);
+  const razonLines = doc.splitTextToSize(String(emisor.razon_social), leftMaxW - 20.5).slice(0, 2);
+  doc.text(razonLines, leftX + 20.5, ly);
 
   ly += Math.max(6.8, razonLines.length * 4 + 2.5);
   doc.setFont("helvetica", "bold");
@@ -182,8 +136,8 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
   doc.text("Domicilio Comercial:", leftX, ly);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(...INK);
-  const domLines = doc.splitTextToSize(String(emisor.domicilio || "-"), leftMaxW - 31).slice(0, 2);
-  doc.text(domLines, leftX + 31, ly);
+  const domLines = doc.splitTextToSize(String(emisor.domicilio || "-"), leftMaxW - 30).slice(0, 2);
+  doc.text(domLines, leftX + 30, ly);
 
   ly += Math.max(6.8, domLines.length * 4 + 2.5);
   doc.setFont("helvetica", "bold");
@@ -192,7 +146,7 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
   doc.setFont("helvetica", "bold");
   doc.setTextColor(...INK);
   const condEmisorTxt = emisor.condicion_iva === "Monotributo" ? "Responsable Monotributo" : emisor.condicion_iva;
-  doc.text(condEmisorTxt, leftX + 36, ly);
+  doc.text(condEmisorTxt, leftX + 34.5, ly);
 
   // --- Derecha: FACTURA + PV/Comp + CUIT/IIBB/Inicio ---
   const rightX = CENTER_X + 12;
@@ -286,7 +240,6 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
   const clientName = invoice.clienteNombre || "Consumidor Final";
   const clientNameLines = doc.splitTextToSize(clientName, 69).slice(0, 2);
 
-  // Fila 1: CUIT + Razón Social
   doc.setFont("helvetica", "bold");
   doc.setTextColor(...FROIT_NAVY);
   doc.text(docLabelShort, MARGIN + 3, y + 5.4);
@@ -301,7 +254,6 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
   doc.setTextColor(...INK);
   doc.text(clientNameLines, MARGIN + 118, y + 5.4);
 
-  // Fila 2: Condición IVA + Domicilio
   const row2Y = y + (clientNameLines.length > 1 ? 12.6 : 11.4);
   doc.setFont("helvetica", "bold");
   doc.setTextColor(...FROIT_NAVY);
@@ -318,7 +270,6 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
   const clientDom = doc.splitTextToSize(invoice.clienteDomicilio || "-", 72).slice(0, 1);
   doc.text(clientDom, MARGIN + 115, row2Y);
 
-  // Fila 3: Condición de venta
   const row3Y = row2Y + 6.2;
   doc.setFont("helvetica", "bold");
   doc.setTextColor(...FROIT_NAVY);
@@ -346,7 +297,6 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
   y += clientH + 3;
 
   // 5) Tabla de ítems con las 8 columnas exactas de ARCA en tono Froit
-  // Columnas: Código | Producto / Servicio | Cantidad | U. Medida | Precio Unit. | % Bonif | Imp. Bonif. | Subtotal
   const colX = {
     code: MARGIN + 2,
     desc: MARGIN + 15,
@@ -485,17 +435,8 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
 
   // 8) Pie oficial ARCA con QR, leyenda legal, Pág. 1/1 y CAE
   const qrY = brandStripY + 10.5;
-  if (invoice.qrUrl) {
-    try {
-      const qrDataUrl = await QRCode.toDataURL(invoice.qrUrl, {
-        errorCorrectionLevel: "M",
-        margin: 1,
-        width: 260,
-      });
-      doc.addImage(qrDataUrl, "PNG", MARGIN + 1, qrY, 31, 31);
-    } catch {
-      // Continuar con datos textuales de CAE si fallara el QR
-    }
+  if (qrDataUrl) {
+    doc.addImage(qrDataUrl, "PNG", MARGIN + 1, qrY, 31, 31, "arca-qr", "FAST");
   }
 
   const arcaX = MARGIN + 35;
@@ -523,13 +464,11 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
     qrY + 26.5
   );
 
-  // Pág. 1/1 centrado
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.setTextColor(...INK);
   doc.text("Pág. 1/1", CENTER_X, qrY + 8, { align: "center" });
 
-  // CAE y vencimiento a la derecha
   const caeLabelX = MARGIN + CONTENT_W - 35;
   const caeValX = MARGIN + CONTENT_W - 32;
   doc.setFont("helvetica", "bold");
@@ -556,6 +495,40 @@ export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
 
   // Filete inferior Froit
   drawFroitAccentBar(doc, MARGIN, PAGE_H - MARGIN - 1.2, CONTENT_W, 1.2);
+}
+
+export async function generateInvoicePdf(invoice, fallbackConfig = {}) {
+  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true });
+  const info = cbteInfo(invoice.cbteTipo);
+  const emisor = {
+    nombre_fantasia: invoice.emisor?.nombre_fantasia || fallbackConfig.nombre_fantasia || DEFAULT_EMISOR.nombre_fantasia,
+    razon_social: invoice.emisor?.razon_social || fallbackConfig.razon_social || DEFAULT_EMISOR.razon_social,
+    domicilio: invoice.emisor?.domicilio || fallbackConfig.domicilio || DEFAULT_EMISOR.domicilio,
+    condicion_iva: invoice.emisor?.condicion_iva || fallbackConfig.condicion_iva || DEFAULT_EMISOR.condicion_iva,
+    ingresos_brutos: invoice.emisor?.ingresos_brutos || fallbackConfig.ingresos_brutos || DEFAULT_EMISOR.ingresos_brutos,
+    inicio_actividades:
+      invoice.emisor?.inicio_actividades || fallbackConfig.inicio_actividades || DEFAULT_EMISOR.inicio_actividades,
+  };
+
+  let qrDataUrl = null;
+  if (invoice.qrUrl) {
+    try {
+      qrDataUrl = await QRCode.toDataURL(invoice.qrUrl, {
+        errorCorrectionLevel: "M",
+        margin: 1,
+        width: 260,
+      });
+    } catch {
+      qrDataUrl = null;
+    }
+  }
+
+  const logoDataUrl = FROIT_LOGO_DATA_URL;
+
+  COPIES.forEach((copyLabel, idx) => {
+    if (idx > 0) doc.addPage("a4", "portrait");
+    renderCopyPage(doc, { invoice, info, emisor, copyLabel, qrDataUrl, logoDataUrl });
+  });
 
   return Buffer.from(doc.output("arraybuffer"));
 }
