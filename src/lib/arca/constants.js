@@ -24,7 +24,7 @@ export const DEFAULT_CLIENTES = [
     docNro: "30709013560",
     condicionIva: 4,
     domicilio: "General Mosconi 49 Piso:- Dpto:- - Salta, Salta",
-    email: "",
+    email: "tesoreria@apass.org.ar",
     condicionVenta: "Contado",
     conceptoDefault: "POR PRESTACIÓN DE SERVICIOS TECNOLÓGICOS",
   },

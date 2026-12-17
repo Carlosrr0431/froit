@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  BookmarkPlus,
+  Building2,
   CheckCircle2,
   ChevronDown,
   Copy,
@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   FileText,
   KeyRound,
+  Pencil,
   Plus,
   Receipt,
   RefreshCw,
@@ -20,9 +21,10 @@ import {
   Search,
   Settings2,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Upload,
+  UserRound,
+  X,
 } from "lucide-react";
 import {
   ALICUOTAS_IVA,
@@ -36,6 +38,7 @@ import {
   afipToIsoDate,
   cbteInfo,
   cleanDigits,
+  condicionIvaLabel,
   creditNoteTypeFor,
   formatComprobante,
   formatCuit,
@@ -55,8 +58,23 @@ const api = (url, body) =>
     return data;
   });
 
-function emptyItem() {
-  return { description: "", qty: 1, unitPrice: "" };
+function emptyItem(description = "") {
+  return { description, qty: 1, unitPrice: "" };
+}
+
+function emptyClientDraft() {
+  return {
+    id: "",
+    alias: "",
+    nombre: "",
+    docTipo: 80,
+    docNro: "",
+    condicionIva: 1,
+    domicilio: "",
+    email: "",
+    condicionVenta: "Transferencia bancaria",
+    conceptoDefault: "POR PRESTACIÓN DE SERVICIOS TECNOLÓGICOS",
+  };
 }
 
 export default function FacturacionArca({ projects = [], today, notify, onStatusChange }) {
@@ -67,36 +85,12 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
   const [clients, setClients] = useState([]);
   const [tab, setTab] = useState("emitir");
   const initialTabChosen = useRef(false);
-
-  const load = useCallback(async () => {
-    try {
-      const res = await api("/api/tareas/arca");
-      if (res.error) {
-        setLoadError(res.error);
-        return;
-      }
-      setLoadError("");
-      setConfig(res.config);
-      setInvoices(res.invoices || []);
-      setClients(res.clients || []);
-      onStatusChange?.(res.config);
-      if (!initialTabChosen.current) {
-        initialTabChosen.current = true;
-        setTab(res.config?.ready ? "emitir" : "config");
-      }
-    } catch (e) {
-      setLoadError(e.message || "Error al cargar ARCA.");
-    } finally {
-      setLoading(false);
-    }
-  }, [onStatusChange]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const initialClientApplied = useRef(false);
+  const priceInputRef = useRef(null);
 
   // Estado del formulario de emisión
   const todayIso = today || new Date().toISOString().slice(0, 10);
+  const [selectedClientId, setSelectedClientId] = useState("");
   const [cbteTipo, setCbteTipo] = useState(11);
   const [concepto, setConcepto] = useState(2);
   const [proyectoId, setProyectoId] = useState("");
@@ -118,6 +112,79 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
   const [emitting, setEmitting] = useState(false);
   const [emitError, setEmitError] = useState("");
   const [lastEmitted, setLastEmitted] = useState(null);
+
+  // Gestor de empresas / clientes frecuentes
+  const [clientModal, setClientModal] = useState(null); // null | draft object
+  const [clientBusy, setClientBusy] = useState(false);
+
+  const applyClient = useCallback(
+    (cl, { silent = false, focusPrice = true } = {}) => {
+      if (!cl) return;
+      setSelectedClientId(cl.id);
+      setClienteNombre(cl.nombre || "");
+      setClienteDocTipo(cl.docTipo ?? 80);
+      setClienteDocNro(cl.docNro || "");
+      setClienteCondicionIva(cl.condicionIva ?? 5);
+      setClienteDomicilio(cl.domicilio || "");
+      setClienteEmail(cl.email || "");
+      setCondicionVenta(cl.condicionVenta || "Contado");
+      setItems((prev) => {
+        const desc = cl.conceptoDefault || "POR PRESTACIÓN DE SERVICIOS TECNOLÓGICOS";
+        if (prev.length <= 1) {
+          return [{ description: desc, qty: prev[0]?.qty || 1, unitPrice: prev[0]?.unitPrice || "" }];
+        }
+        return prev;
+      });
+      if (!silent) notify?.(`${cl.alias || cl.nombre} cargado — solo ingresá el monto`);
+      if (focusPrice) setTimeout(() => priceInputRef.current?.focus(), 60);
+    },
+    [notify]
+  );
+
+  const clearClient = () => {
+    setSelectedClientId("");
+    setClienteNombre("");
+    setClienteDocTipo(99);
+    setClienteDocNro("");
+    setClienteCondicionIva(5);
+    setClienteDomicilio("");
+    setClienteEmail("");
+    setCondicionVenta("Contado");
+    setItems([emptyItem("")]);
+  };
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api("/api/tareas/arca");
+      if (res.error) {
+        setLoadError(res.error);
+        return;
+      }
+      setLoadError("");
+      setConfig(res.config);
+      setInvoices(res.invoices || []);
+      const list = res.clients || [];
+      setClients(list);
+      onStatusChange?.(res.config);
+      if (!initialTabChosen.current) {
+        initialTabChosen.current = true;
+        setTab(res.config?.ready ? "emitir" : "config");
+      }
+      if (!initialClientApplied.current && list.length > 0) {
+        initialClientApplied.current = true;
+        const apass = list.find((c) => c.id === "apass-salta" || c.alias?.toUpperCase() === "APASS") || list[0];
+        applyClient(apass, { silent: true, focusPrice: false });
+      }
+    } catch (e) {
+      setLoadError(e.message || "Error al cargar ARCA.");
+    } finally {
+      setLoading(false);
+    }
+  }, [onStatusChange, applyClient]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   // Sincronizar defaults cuando carga config
   useEffect(() => {
@@ -146,7 +213,6 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
     }
   }, [config, cfgForm]);
 
-  // Historial: filtro
   const [search, setSearch] = useState("");
 
   const allowedTypes = useMemo(() => {
@@ -155,6 +221,10 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
   }, [config?.condicion_iva]);
 
   const currentTypeInfo = useMemo(() => cbteInfo(cbteTipo), [cbteTipo]);
+  const selectedClient = useMemo(
+    () => clients.find((c) => c.id === selectedClientId) || null,
+    [clients, selectedClientId]
+  );
 
   const total = useMemo(
     () =>
@@ -203,48 +273,6 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
     });
   };
 
-  const applyClient = (cl) => {
-    setClienteNombre(cl.nombre || "");
-    setClienteDocTipo(cl.docTipo ?? 80);
-    setClienteDocNro(cl.docNro || "");
-    setClienteCondicionIva(cl.condicionIva ?? 5);
-    setClienteDomicilio(cl.domicilio || "");
-    setClienteEmail(cl.email || "");
-    if (cl.condicionVenta) setCondicionVenta(cl.condicionVenta);
-    if (cl.conceptoDefault) {
-      setItems((prev) =>
-        prev.length === 1 && !prev[0].description.trim()
-          ? [{ ...prev[0], description: cl.conceptoDefault }]
-          : prev
-      );
-    }
-    notify?.(`Cliente ${cl.alias || cl.nombre} cargado`);
-  };
-
-  const saveCurrentClient = async () => {
-    if (!clienteNombre.trim()) {
-      notify?.("Completá el nombre del cliente primero", true);
-      return;
-    }
-    const res = await api("/api/tareas/arca", {
-      action: "saveClient",
-      client: {
-        alias: clienteNombre.trim().split(" ")[0],
-        nombre: clienteNombre.trim(),
-        docTipo: clienteDocTipo,
-        docNro: clienteDocNro,
-        condicionIva: clienteCondicionIva,
-        domicilio: clienteDomicilio.trim(),
-        email: clienteEmail.trim(),
-        condicionVenta,
-        conceptoDefault: items[0]?.description?.trim() || "",
-      },
-    });
-    if (res.error) return notify?.(res.error, true);
-    setClients(res.clients || []);
-    notify?.("Cliente guardado en frecuentes");
-  };
-
   const onDocNroChange = (val) => {
     const digits = cleanDigits(val).slice(0, 11);
     setClienteDocNro(digits);
@@ -264,24 +292,53 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
   const resetEmitForm = () => {
     setLastEmitted(null);
     setEmitError("");
-    setProyectoId("");
-    setClienteNombre("");
-    setClienteDocTipo(99);
-    setClienteDocNro("");
-    setClienteCondicionIva(5);
-    setClienteDomicilio("");
-    setClienteEmail("");
     setOriginalId("");
     setCbteTipo(config?.tipo_comprobante || 11);
-    setItems([emptyItem()]);
     setFecha(todayIso);
     setFchServDesde(todayIso);
     setFchServHasta(todayIso);
     setFchVtoPago(todayIso);
+    if (selectedClient) {
+      setItems([emptyItem(selectedClient.conceptoDefault || "POR PRESTACIÓN DE SERVICIOS TECNOLÓGICOS")]);
+      setTimeout(() => priceInputRef.current?.focus(), 60);
+    } else {
+      clearClient();
+    }
+  };
+
+  const saveClientDraft = async (e) => {
+    e.preventDefault();
+    if (!clientModal?.nombre?.trim()) return;
+    setClientBusy(true);
+    try {
+      const res = await api("/api/tareas/arca", { action: "saveClient", client: clientModal });
+      if (res.error) {
+        notify?.(res.error, true);
+        return;
+      }
+      const list = res.clients || [];
+      setClients(list);
+      const saved = list.find((c) => c.id === res.client?.id);
+      if (saved) applyClient(saved, { silent: true, focusPrice: true });
+      setClientModal(null);
+      notify?.(`Empresa ${res.client?.alias || ""} guardada`);
+    } finally {
+      setClientBusy(false);
+    }
+  };
+
+  const removeClient = async (cl) => {
+    if (!window.confirm(`¿Eliminar "${cl.alias || cl.nombre}" de tus empresas guardadas?`)) return;
+    const res = await api("/api/tareas/arca", { action: "deleteClient", id: cl.id });
+    if (res.error) return notify?.(res.error, true);
+    setClients(res.clients || []);
+    if (selectedClientId === cl.id) clearClient();
+    notify?.(`Empresa ${cl.alias} eliminada`);
   };
 
   const startCreditNote = (inv) => {
     const ncType = creditNoteTypeFor(inv.cbteTipo);
+    setSelectedClientId("");
     setCbteTipo(ncType);
     setOriginalId(inv.id);
     setConcepto(inv.concepto || 2);
@@ -292,7 +349,7 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
     setClienteCondicionIva(inv.clienteCondicionIva || 5);
     setClienteDomicilio(inv.clienteDomicilio || "");
     setClienteEmail(inv.clienteEmail || "");
-    setCondicionVenta(inv.condicionVenta || "Transferencia bancaria");
+    setCondicionVenta(inv.condicionVenta || "Contado");
     setAlicuotaIva(inv.alicuotaIva || config?.alicuota_iva || 21);
     setItems(
       inv.items?.length
@@ -336,7 +393,7 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
         fchServHasta,
         fchVtoPago,
         proyectoId: proyectoId || null,
-        proyectoNombre: proj?.name || "",
+        proyectoNombre: proj?.name || selectedClient?.alias || "",
         clienteNombre: clienteNombre.trim(),
         clienteDocTipo,
         clienteDocNro,
@@ -515,7 +572,7 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
           <h1>Facturación digital ARCA</h1>
           <p className="sub" style={{ marginBottom: 16 }}>
             CUIL/CUIT <b>{formatCuit(config?.cuit || DEFAULT_CUIT)}</b> · Punto de venta{" "}
-            <b>{String(config?.punto_venta || 1).padStart(5, "0")}</b> · Comprobantes oficiales con CAE y QR.
+            <b>{String(config?.punto_venta || 2).padStart(5, "0")}</b> · Comprobantes oficiales con CAE y QR.
           </p>
         </div>
         <span className={`pill ${statusTone}`}>
@@ -605,7 +662,7 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                   rel="noreferrer"
                 >
                   <Download size={16} />
-                  Descargar PDF
+                  Descargar PDF (3 hojas)
                 </a>
                 <a
                   className="btn"
@@ -637,48 +694,271 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                     : "Nueva factura digital"}
                 </h2>
                 <span className="tag brand">
-                  Pto. Vta. {String(config?.punto_venta || 1).padStart(5, "0")} · {envLabel}
+                  Pto. Vta. {String(config?.punto_venta || 2).padStart(5, "0")} · {envLabel}
                 </span>
               </div>
 
-              {(clients.length > 0 || projects.length > 0) && (
-                <div className="arca-quick">
-                  {clients.length > 0 && (
-                    <>
-                      <Sparkles size={16} style={{ color: "var(--brand)" }} />
-                      <span>Clientes frecuentes:</span>
-                      {clients.map((cl) => (
+              {/* Selector rápido de Empresas / Instituciones guardadas */}
+              <div className="arca-clients-box">
+                <div className="row between" style={{ marginBottom: 10 }}>
+                  <span className="arca-clients-title">
+                    <Building2 size={15} />
+                    Empresas e instituciones (1 clic carga todos los datos)
+                  </span>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "5px 11px", fontSize: 12.5 }}
+                    onClick={() => setClientModal(emptyClientDraft())}
+                  >
+                    <Plus size={14} />
+                    Agregar empresa
+                  </button>
+                </div>
+
+                <div className="arca-clients-row">
+                  {clients.map((cl) => {
+                    const active = selectedClientId === cl.id;
+                    return (
+                      <div key={cl.id} className={`arca-client-pill ${active ? "on" : ""}`}>
                         <button
-                          key={cl.id}
                           type="button"
-                          className={`chip ${clienteDocNro && cl.docNro === clienteDocNro ? "on set" : ""}`}
+                          className="arca-client-main"
                           onClick={() => applyClient(cl)}
-                          title={`${cl.nombre} · CUIT ${formatCuit(cl.docNro)}`}
+                          title={`${cl.nombre} · ${condicionIvaLabel(cl.condicionIva)}`}
                         >
-                          {cl.alias}
+                          <Building2 size={15} />
+                          <span>
+                            <b>{cl.alias}</b>
+                            {cl.docNro ? <small>{formatCuit(cl.docNro)}</small> : null}
+                          </span>
                         </button>
-                      ))}
-                    </>
-                  )}
-                  {projects.length > 0 && (
-                    <select
-                      className="inp"
-                      value={proyectoId}
-                      onChange={(e) => applyProject(e.target.value)}
-                      style={{ maxWidth: 250, padding: "6px 10px", fontSize: 13.5, marginLeft: "auto" }}
+                        <button
+                          type="button"
+                          className="arca-client-ic"
+                          onClick={() => setClientModal({ ...cl })}
+                          title={`Editar ${cl.alias}`}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        {clients.length > 1 && (
+                          <button
+                            type="button"
+                            className="arca-client-ic del"
+                            onClick={() => removeClient(cl)}
+                            title={`Eliminar ${cl.alias}`}
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    className={`arca-client-free ${!selectedClientId ? "on" : ""}`}
+                    onClick={clearClient}
+                  >
+                    <UserRound size={14} />
+                    Consumidor Final / Libre
+                  </button>
+                </div>
+
+                {selectedClient && (
+                  <div className="arca-client-summary">
+                    <span>
+                      <b>{selectedClient.nombre}</b> · CUIT {formatCuit(selectedClient.docNro)} ·{" "}
+                      {condicionIvaLabel(selectedClient.condicionIva)} · {selectedClient.domicilio}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Formulario inline para agregar / editar empresa */}
+              {clientModal && (
+                <div className="arca-client-editor">
+                  <div className="row between" style={{ marginBottom: 12 }}>
+                    <b style={{ fontSize: 14.5 }}>
+                      {clientModal.id ? `Editar empresa: ${clientModal.alias}` : "Nueva empresa o institución"}
+                    </b>
+                    <button type="button" className="btn ghost" onClick={() => setClientModal(null)}>
+                      <X size={15} />
+                    </button>
+                  </div>
+                  <div className="arca-grid3">
+                    <label className="fld">
+                      Nombre corto (botón)
+                      <input
+                        className="inp"
+                        placeholder="Ej. APASS, Remax, Empresa X"
+                        value={clientModal.alias}
+                        onChange={(e) => setClientModal((m) => ({ ...m, alias: e.target.value }))}
+                        required
+                      />
+                    </label>
+                    <label className="fld">
+                      Razón Social completa (como figura en ARCA)
+                      <input
+                        className="inp"
+                        placeholder="Ej. ASOCIACION DE..."
+                        value={clientModal.nombre}
+                        onChange={(e) => setClientModal((m) => ({ ...m, nombre: e.target.value }))}
+                        required
+                      />
+                    </label>
+                    <label className="fld">
+                      CUIT / DNI (solo números)
+                      <input
+                        className="inp"
+                        inputMode="numeric"
+                        placeholder="30709013560"
+                        value={clientModal.docNro}
+                        onChange={(e) => {
+                          const d = cleanDigits(e.target.value).slice(0, 11);
+                          setClientModal((m) => ({ ...m, docNro: d, docTipo: d.length === 11 ? 80 : d.length >= 7 ? 96 : 99 }));
+                        }}
+                      />
+                    </label>
+                    <label className="fld">
+                      Condición frente al IVA
+                      <select
+                        className="inp"
+                        value={clientModal.condicionIva}
+                        onChange={(e) => setClientModal((m) => ({ ...m, condicionIva: Number(e.target.value) }))}
+                      >
+                        {CONDICIONES_IVA_RECEPTOR.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="fld">
+                      Domicilio comercial / legal
+                      <input
+                        className="inp"
+                        placeholder="Calle, altura, ciudad"
+                        value={clientModal.domicilio}
+                        onChange={(e) => setClientModal((m) => ({ ...m, domicilio: e.target.value }))}
+                      />
+                    </label>
+                    <label className="fld">
+                      Condición de venta habitual
+                      <select
+                        className="inp"
+                        value={clientModal.condicionVenta}
+                        onChange={(e) => setClientModal((m) => ({ ...m, condicionVenta: e.target.value }))}
+                      >
+                        {CONDICIONES_VENTA.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="fld" style={{ gridColumn: "span 2" }}>
+                      Concepto / descripción habitual de factura
+                      <input
+                        className="inp"
+                        placeholder="POR PRESTACIÓN DE SERVICIOS TECNOLÓGICOS"
+                        value={clientModal.conceptoDefault}
+                        onChange={(e) => setClientModal((m) => ({ ...m, conceptoDefault: e.target.value }))}
+                      />
+                    </label>
+                    <label className="fld">
+                      Email (opcional)
+                      <input
+                        type="email"
+                        className="inp"
+                        placeholder="tesoreria@empresa.com"
+                        value={clientModal.email}
+                        onChange={(e) => setClientModal((m) => ({ ...m, email: e.target.value }))}
+                      />
+                    </label>
+                  </div>
+                  <div className="row gap-s" style={{ marginTop: 14 }}>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={clientBusy || !clientModal.nombre.trim()}
+                      onClick={saveClientDraft}
                     >
-                      <option value="">Proyecto (opcional)</option>
-                      {projects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                          {p.client && p.client !== p.name ? ` — ${p.client}` : ""}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                      {clientBusy ? <RefreshCw size={15} className="spin" /> : <CheckCircle2 size={15} />}
+                      {clientBusy ? "Guardando…" : "Guardar empresa"}
+                    </button>
+                    <button type="button" className="btn" onClick={() => setClientModal(null)}>
+                      Cancelar
+                    </button>
+                  </div>
                 </div>
               )}
 
+              {/* Detalle y Monto primero arriba cuando hay empresa cargada, o bien siempre visible con foco */}
+              <div className="arca-sep" style={{ marginTop: 14 }}>
+                Detalle a facturar {selectedClient ? `· Solo ingresá el monto para ${selectedClient.alias}` : ""}
+              </div>
+              <div className="arca-items">
+                {items.map((it, idx) => {
+                  const sub = (Number(it.qty) || 0) * (Number(it.unitPrice) || 0);
+                  return (
+                    <div key={idx} className="arca-item-row">
+                      <input
+                        className="inp"
+                        placeholder="Descripción del servicio o producto (ej. POR PRESTACIÓN DE SERVICIOS TECNOLÓGICOS)"
+                        value={it.description}
+                        onChange={(e) => updateItem(idx, { description: e.target.value })}
+                        required
+                      />
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        className="inp"
+                        placeholder="Cant."
+                        value={it.qty}
+                        onChange={(e) => updateItem(idx, { qty: e.target.value })}
+                        title="Cantidad"
+                      />
+                      <input
+                        ref={idx === 0 ? priceInputRef : undefined}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="inp arca-price-inp"
+                        placeholder="Monto $"
+                        value={it.unitPrice}
+                        onChange={(e) => updateItem(idx, { unitPrice: e.target.value })}
+                        required
+                        title="Precio unitario en pesos"
+                      />
+                      <div className="arca-sub">{formatMoney(sub)}</div>
+                      {items.length > 1 && (
+                        <button
+                          type="button"
+                          className="btn ghost danger"
+                          onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
+                          title="Quitar ítem"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                className="btn ghost"
+                style={{ marginTop: 8, fontSize: 13.5 }}
+                onClick={() => setItems((prev) => [...prev, emptyItem()])}
+              >
+                <Plus size={15} />
+                Agregar otro ítem
+              </button>
+
+              <div className="arca-sep">Datos del comprobante y cliente</div>
               <div className="arca-grid3">
                 <label className="fld">
                   Tipo de comprobante
@@ -736,8 +1016,7 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                 </label>
               )}
 
-              <div className="arca-sep">Datos del cliente</div>
-              <div className="arca-grid3">
+              <div className="arca-grid3" style={{ marginTop: 14 }}>
                 <label className="fld">
                   Nombre o Razón Social
                   <input
@@ -749,11 +1028,10 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                 </label>
 
                 <label className="fld">
-                  CUIT / CUIL / DNI (opcional si Cons. Final)
-                  <div className="row gap-s" style={{ flexWrap: "nowrap" }}>
+                  CUIT / CUIL / DNI
+                  <div className="arca-doc-row">
                     <select
                       className="inp"
-                      style={{ width: 112, flex: "none" }}
                       value={clienteDocTipo}
                       onChange={(e) => setClienteDocTipo(Number(e.target.value))}
                     >
@@ -765,7 +1043,6 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                     </select>
                     <input
                       className="inp"
-                      style={{ flex: 1 }}
                       inputMode="numeric"
                       placeholder={clienteDocTipo === 99 ? "Sin identificar" : "Solo números"}
                       value={clienteDocNro}
@@ -801,43 +1078,45 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                     size={15}
                     style={{ transform: showExtra ? "rotate(180deg)" : "none", transition: "transform .15s" }}
                   />
-                  {showExtra ? "Ocultar domicilio y fechas" : "Agregar domicilio, email o cambiar fechas de servicio"}
+                  {showExtra ? "Ocultar domicilio, proyecto y fechas" : "Domicilio, email, proyecto y fechas de servicio"}
                 </button>
-                {clienteNombre.trim() && !clients.some((c) => c.docNro && c.docNro === clienteDocNro) && (
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    style={{ fontSize: 13 }}
-                    onClick={saveCurrentClient}
-                  >
-                    <BookmarkPlus size={15} />
-                    Guardar cliente frecuente
-                  </button>
-                )}
               </div>
 
               {showExtra && (
                 <div className="arca-extra">
-                  <div className="arca-grid2">
+                  <div className="arca-grid3">
                     <label className="fld">
-                      Domicilio del cliente (opcional)
+                      Domicilio del cliente
                       <input
                         className="inp"
-                        placeholder="Ej. Av. Belgrano 450, Salta"
+                        placeholder="Ej. General Mosconi 49 - Salta"
                         value={clienteDomicilio}
                         onChange={(e) => setClienteDomicilio(e.target.value)}
                       />
                     </label>
                     <label className="fld">
-                      Email del cliente (opcional)
+                      Email del cliente
                       <input
                         type="email"
                         className="inp"
-                        placeholder="cliente@empresa.com"
+                        placeholder="tesoreria@apass.org.ar"
                         value={clienteEmail}
                         onChange={(e) => setClienteEmail(e.target.value)}
                       />
                     </label>
+                    {projects.length > 0 && (
+                      <label className="fld">
+                        Vincular a proyecto (opcional)
+                        <select className="inp" value={proyectoId} onChange={(e) => applyProject(e.target.value)}>
+                          <option value="">Ninguno</option>
+                          {projects.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                   </div>
 
                   <div className="arca-grid4" style={{ marginTop: 12 }}>
@@ -895,66 +1174,6 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                   </div>
                 </div>
               )}
-
-              <div className="arca-sep">Detalle a facturar</div>
-              <div className="arca-items">
-                {items.map((it, idx) => {
-                  const sub = (Number(it.qty) || 0) * (Number(it.unitPrice) || 0);
-                  return (
-                    <div key={idx} className="arca-item-row">
-                      <input
-                        className="inp"
-                        placeholder="Descripción del servicio o producto (ej. Desarrollo web mensual)"
-                        value={it.description}
-                        onChange={(e) => updateItem(idx, { description: e.target.value })}
-                        required
-                      />
-                      <input
-                        type="number"
-                        min="0.01"
-                        step="any"
-                        className="inp"
-                        placeholder="Cant."
-                        value={it.qty}
-                        onChange={(e) => updateItem(idx, { qty: e.target.value })}
-                        title="Cantidad"
-                      />
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        className="inp"
-                        placeholder="Precio $"
-                        value={it.unitPrice}
-                        onChange={(e) => updateItem(idx, { unitPrice: e.target.value })}
-                        required
-                        title="Precio unitario en pesos"
-                      />
-                      <div className="arca-sub">{formatMoney(sub)}</div>
-                      {items.length > 1 && (
-                        <button
-                          type="button"
-                          className="btn ghost danger"
-                          onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
-                          title="Quitar ítem"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                className="btn ghost"
-                style={{ marginTop: 8, fontSize: 13.5 }}
-                onClick={() => setItems((prev) => [...prev, emptyItem()])}
-              >
-                <Plus size={15} />
-                Agregar otro ítem
-              </button>
 
               {emitError && (
                 <div className="alert" style={{ marginTop: 14 }}>
@@ -1214,7 +1433,7 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                 Razón social / Nombre y Apellido (aparece en el PDF)
                 <input
                   className="inp"
-                  placeholder="Ej. Carlos Facundo ... / Froit"
+                  placeholder="RODRIGUEZ RODRIGUEZ CARLOS FACUNDO"
                   value={cfgForm.razon_social || ""}
                   onChange={(e) => setCfg("razon_social", e.target.value)}
                 />
@@ -1241,8 +1460,8 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                   type="number"
                   min="1"
                   className="inp"
-                  value={cfgForm.punto_venta || 1}
-                  onChange={(e) => setCfg("punto_venta", parseInt(e.target.value, 10) || 1)}
+                  value={cfgForm.punto_venta || 2}
+                  onChange={(e) => setCfg("punto_venta", parseInt(e.target.value, 10) || 2)}
                 />
               </label>
 
@@ -1250,7 +1469,7 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                 Domicilio fiscal / comercial
                 <input
                   className="inp"
-                  placeholder="Ej. Salta Capital, Argentina"
+                  placeholder="Mza 14 Casa 20 - Salta, Salta"
                   value={cfgForm.domicilio || ""}
                   onChange={(e) => setCfg("domicilio", e.target.value)}
                 />
@@ -1274,7 +1493,7 @@ export default function FacturacionArca({ projects = [], today, notify, onStatus
                 Ingresos Brutos (opcional)
                 <input
                   className="inp"
-                  placeholder="Ej. Exento o N° de inscripción"
+                  placeholder="20401501356"
                   value={cfgForm.ingresos_brutos || ""}
                   onChange={(e) => setCfg("ingresos_brutos", e.target.value)}
                 />
